@@ -1,0 +1,90 @@
+# Menentukan versi skema konfigurasi CircleCI (2.1 mendukung workflows dan fitur modern).
+version: 2.1
+
+# Mendefinisikan kumpulan job yang tersedia pada pipeline frontend.
+jobs:
+  # Job 1: Memasang hadolint dan memvalidasi berkas Dockerfile frontend.
+  lint-dockerfile:
+    # Menentukan executor berbasis container Docker untuk menjalankan job ini.
+    docker:
+      # Menggunakan image resmi CircleCI berbasis Ubuntu ringan yang dilengkapi curl dan sudo.
+      - image: cimg/base:stable
+    # Daftar langkah berurutan untuk instalasi dan eksekusi hadolint.
+    steps:
+      # Mengambil source code repository dari branch karsajobs-ui.
+      - checkout
+      # Langkah shell untuk mengunduh dan memasang binary hadolint terbaru.
+      - run:
+          # Label deskriptif langkah instalasi.
+          name: Install hadolint
+          # Blok perintah shell multi-baris untuk instalasi hadolint.
+          command: |
+            # Mengunduh binary statis hadolint untuk Linux x86_64 dari rilis terbaru GitHub.
+            curl -sSL -o hadolint https://github.com/hadolint/hadolint/releases/latest/download/hadolint-Linux-x86_64
+            # Memberikan izin eksekusi agar binary dapat dijalankan.
+            chmod +x hadolint
+            # Memindahkan binary ke direktori PATH sistem.
+            sudo mv hadolint /usr/local/bin/hadolint
+            # Menampilkan versi hadolint untuk verifikasi di log pipeline.
+            hadolint --version
+      # Langkah shell untuk menjalankan linting terhadap Dockerfile frontend.
+      - run:
+          # Label deskriptif langkah linting.
+          name: Lint Dockerfile
+          # Memeriksa berkas Dockerfile di root direktori branch karsajobs-ui menggunakan hadolint.
+          command: hadolint Dockerfile
+
+  # Job 2: Membangun (build) dan mengunggah (push) Docker image frontend ke Docker Hub.
+  build-app-karsajobs-ui:
+    # Menentukan executor berbasis container Docker dengan Docker CLI bawaan.
+    docker:
+      # Image resmi CircleCI yang mendukung perintah docker melalui remote engine.
+      - image: cimg/base:stable
+    # Daftar langkah build dan push image frontend.
+    steps:
+      # Mengambil source code branch karsajobs-ui termasuk Dockerfile dan berkas .env yang ter-commit.
+      - checkout
+      # Mengaktifkan remote Docker engine terisolasi di CircleCI agar perintah docker build dan push dapat dijalankan.
+      - setup_remote_docker
+      # Langkah shell untuk membangun Docker image frontend.
+      - run:
+          # Label deskriptif langkah build image.
+          name: Build Docker image karsajobs-ui
+          # Membangun image dari Dockerfile di direktori saat ini (.) dengan nama dari Environment Variable $DOCKER_USER.
+          command: docker build -t "$DOCKER_USER/karsajobs-ui:latest" .
+      # Langkah shell untuk melakukan autentikasi ke Docker Hub secara non-interaktif.
+      - run:
+          # Label deskriptif langkah login Docker Hub.
+          name: Login to Docker Hub
+          # Mengirim $DOCKER_PASS lewat stdin (--password-stdin) agar kredensial tidak terekspos di log atau argumen proses.
+          command: echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+      # Langkah shell untuk mengunggah image frontend ke Docker Hub.
+      - run:
+          # Label deskriptif langkah push image.
+          name: Push Docker image karsajobs-ui to Docker Hub
+          # Mengunggah image lokal ke repository Docker Hub milik $DOCKER_USER.
+          command: docker push "$DOCKER_USER/karsajobs-ui:latest"
+
+# Mengatur urutan eksekusi, ketergantungan antar-job, serta filter branch yang memicu pipeline.
+workflows:
+  # Nama unik workflow CI untuk layanan frontend.
+  karsajobs-ui-ci:
+    # Daftar job yang dijalankan dalam workflow frontend.
+    jobs:
+      # Tahap 1: Jalankan lint-dockerfile terlebih dahulu.
+      - lint-dockerfile:
+          # Membatasi agar job hanya berjalan saat terdapat commit/push ke branch tertentu.
+          filters:
+            # Aturan filter berdasarkan nama branch Git.
+            branches:
+              # Hanya dipicu oleh branch karsajobs-ui.
+              only: karsajobs-ui
+      # Tahap 2: Jalankan build-app-karsajobs-ui setelah lint-dockerfile lulus.
+      - build-app-karsajobs-ui:
+          # Mendeklarasikan ketergantungan sehingga build hanya berjalan jika Dockerfile lolos validasi hadolint.
+          requires:
+            - lint-dockerfile
+          # Memastikan filter branch selaras dengan job sebelumnya.
+          filters:
+            branches:
+              only: karsajobs-ui
