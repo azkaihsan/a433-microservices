@@ -1,0 +1,122 @@
+# Menentukan versi skema konfigurasi CircleCI (2.1 adalah standar yang mendukung workflows dan fitur modern).
+version: 2.1
+
+# Mendefinisikan kumpulan job (unit pekerjaan terisolasi) yang tersedia pada pipeline backend.
+jobs:
+  # Job 1: Memasang hadolint dan memvalidasi kualitas serta best practice berkas Dockerfile.
+  lint-dockerfile:
+    # Menentukan executor berbasis container Docker untuk menjalankan job ini.
+    docker:
+      # Menggunakan image resmi CircleCI berbasis Ubuntu ringan yang sudah dilengkapi curl dan sudo.
+      - image: cimg/base:stable
+    # Daftar langkah berurutan yang dijalankan di dalam container job.
+    steps:
+      # Mengambil (clone) source code repository dari branch yang memicu pipeline ke working directory.
+      - checkout
+      # Langkah shell untuk mengunduh dan memasang binary hadolint terbaru.
+      - run:
+          # Label deskriptif langkah yang tampil pada antarmuka web CircleCI.
+          name: Install hadolint
+          # Blok perintah shell multi-baris untuk instalasi hadolint.
+          command: |
+            # Mengunduh binary statis hadolint untuk Linux x86_64 dari rilis terbaru GitHub (-sSL: senyap, tampilkan error, ikuti redirect).
+            curl -sSL -o hadolint https://github.com/hadolint/hadolint/releases/latest/download/hadolint-Linux-x86_64
+            # Memberikan izin eksekusi agar binary hadolint dapat dijalankan.
+            chmod +x hadolint
+            # Memindahkan binary ke direktori PATH sistem sehingga dapat dipanggil dari lokasi mana pun.
+            sudo mv hadolint /usr/local/bin/hadolint
+            # Memverifikasi versi hadolint yang terpasang pada log CI.
+            hadolint --version
+      # Langkah shell untuk menjalankan pemeriksaan linting terhadap berkas Dockerfile backend.
+      - run:
+          # Label deskriptif langkah linting Dockerfile.
+          name: Lint Dockerfile
+          # Memeriksa berkas Dockerfile di root direktori branch karsajobs menggunakan hadolint.
+          command: hadolint Dockerfile
+
+  # Job 2: Menjalankan unit test untuk aplikasi backend Go.
+  test-app:
+    # Menentukan executor container yang sudah menyertakan Go toolchain.
+    docker:
+      # Menggunakan image resmi CircleCI untuk Go (sesuaikan tag versi dengan directive 'go' di berkas go.mod backend).
+      - image: cimg/go:1.22
+    # Daftar langkah pengujian backend.
+    steps:
+      # Mengambil source code branch karsajobs ke working directory.
+      - checkout
+      # Langkah shell untuk mengunduh seluruh dependensi modul Go agar log unduhan terpisah dari hasil tes.
+      - run:
+          # Label deskriptif langkah pengunduhan dependensi.
+          name: Download Go dependencies
+          # Mengunduh seluruh library pihak ketiga sesuai go.mod dan go.sum.
+          command: go mod download
+      # Langkah shell untuk mengeksekusi seluruh unit test Go.
+      - run:
+          # Label deskriptif langkah pengujian.
+          name: Run Go unit tests
+          # Menjalankan unit test pada semua package: -v (output verbose), -short (lewati tes berat/integrasi), --count=1 (nonaktifkan cache hasil tes).
+          command: go test -v -short --count=1 $(go list ./...)
+
+  # Job 3: Membangun (build) dan mengunggah (push) Docker image backend ke Docker Hub.
+  build-app-karsajobs:
+    # Menentukan executor berbasis container Docker dengan Docker CLI bawaan.
+    docker:
+      # Image resmi CircleCI yang mendukung perintah docker build/login/push melalui remote engine.
+      - image: cimg/base:stable
+    # Daftar langkah build dan push image backend.
+    steps:
+      # Mengambil source code branch karsajobs termasuk Dockerfile.
+      - checkout
+      # Mengaktifkan remote Docker engine terisolasi di CircleCI agar perintah docker build dan push dapat dijalankan dari dalam container.
+      - setup_remote_docker
+      # Langkah shell untuk membangun Docker image backend.
+      - run:
+          # Label deskriptif langkah build image.
+          name: Build Docker image karsajobs
+          # Membangun image dari Dockerfile di direktori saat ini (.) dengan nama dari Environment Variable $DOCKER_USER.
+          command: docker build -t "$DOCKER_USER/karsajobs:latest" .
+      # Langkah shell untuk melakukan autentikasi ke Docker Hub secara non-interaktif.
+      - run:
+          # Label deskriptif langkah login Docker Hub.
+          name: Login to Docker Hub
+          # Mengirim $DOCKER_PASS lewat stdin (--password-stdin) agar kredensial tidak terekspos di argumen proses atau log.
+          command: echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+      # Langkah shell untuk mengunggah image backend ke Docker Hub.
+      - run:
+          # Label deskriptif langkah push image.
+          name: Push Docker image karsajobs to Docker Hub
+          # Mengunggah image lokal yang baru dibangun ke repository Docker Hub milik $DOCKER_USER.
+          command: docker push "$DOCKER_USER/karsajobs:latest"
+
+# Mengatur urutan eksekusi, ketergantungan antar-job, serta filter branch yang memicu pipeline.
+workflows:
+  # Nama unik workflow CI untuk layanan backend.
+  karsajobs-ci:
+    # Daftar job yang dieksekusi di dalam workflow ini.
+    jobs:
+      # Tahap 1: Jalankan lint-dockerfile terlebih dahulu.
+      - lint-dockerfile:
+          # Membatasi agar job hanya berjalan saat terdapat commit/push ke branch tertentu.
+          filters:
+            # Aturan filter berdasarkan nama branch Git.
+            branches:
+              # Hanya dipicu oleh branch karsajobs.
+              only: karsajobs
+      # Tahap 2: Jalankan test-app setelah lint-dockerfile berhasil.
+      - test-app:
+          # Mendeklarasikan ketergantungan sehingga test-app menunggu lint-dockerfile sukses.
+          requires:
+            - lint-dockerfile
+          # Memastikan filter branch selaras dengan job sebelumnya.
+          filters:
+            branches:
+              only: karsajobs
+      # Tahap 3: Jalankan build-app-karsajobs setelah seluruh pengujian berhasil.
+      - build-app-karsajobs:
+          # Mendeklarasikan ketergantungan sehingga image hanya dibangun dan di-push jika unit test lulus.
+          requires:
+            - test-app
+          # Memastikan filter branch selaras dengan job sebelumnya.
+          filters:
+            branches:
+              only: karsajobs
