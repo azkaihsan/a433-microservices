@@ -1,0 +1,16 @@
+# Direktori dependency lokal hasil `npm install` di host; jika ikut ter-COPY akan menimpa hasil `npm ci` dan membesarkan image.
+node_modules
+# Folder git beserta metadata/history tidak diperlukan di dalam image dan memperbesar build context.
+.git
+# Berkas gitignore tidak relevan untuk image.
+.gitignore
+# Berkas environment lokal berisi URL broker (berpotensi kredensial); ENV harus di-inject via `docker run -e`, bukan dibakar ke image.
+.env
+# Dockerfile sendiri tidak perlu masuk ke dalam build context image.
+Dockerfile
+# Berkas ini juga tidak perlu ikut ke dalam image.
+.dockerignore
+# README dokumentasi tidak dieksekusi runtime sehingga tidak perlu dibawa ke image.
+README.md
+# Log debug npm lokal tidak boleh ikut ter-COPY ke image.
+npm-debug.log*
