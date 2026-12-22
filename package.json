@@ -1,20 +1,22 @@
 {
   "name": "shipping-service",
   "version": "1.0.0",
-  "description": "",
+  "description": "Consumer service: mengonsumsi pesan order dari queue RabbitMQ (AMQP) lalu mencetaknya ke console.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "npx --yes nodemon index.js"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "amqplib": "^0.6.0",
-    "body-parser": "^1.19.0",
+    "amqplib": "^0.10.7",
     "dotenv": "^16.0.3",
-    "express": "^4.17.1",
-    "nodemon": "^2.0.22"
-  }
+    "express": "^4.17.1"
+  },
+  "devDependencies": {}
 }

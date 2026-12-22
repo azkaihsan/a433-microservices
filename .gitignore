@@ -1,1 +1,4 @@
+# Direktori dependency hasil `npm install` tidak ikut di-commit (dipasang ulang via `npm ci` saat build image).
 node_modules
+# Berkas environment lokal berisi kredensial broker sehingga tidak boleh masuk repo.
+.env
